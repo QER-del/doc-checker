@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+openai>=1.0
+pydantic
+python-dotenv
+python-multipart
+python-docx>=1.2.0
+pypdf
+pillow

@@ -1,0 +1,1676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>文稿与排版质检工具</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+    .highlight-mark {
+      cursor: pointer;
+      border-radius: 4px;
+      padding: 1px 3px;
+      transition: filter 0.15s ease;
+    }
+    .highlight-mark:hover {
+      filter: brightness(0.95);
+    }
+    .card-flash {
+      animation: cardFlash 1.2s ease;
+    }
+    @keyframes cardFlash {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0); }
+      30% { box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.35); }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col antialiased selection:bg-indigo-100 selection:text-indigo-900">
+
+  <!-- 顶部导航栏（简洁单工作区，无多余标签页） -->
+  <header class="bg-white/90 backdrop-blur border-b border-slate-200/80 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shadow-indigo-200">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-semibold text-slate-900 tracking-tight">文稿与排版质检工具</h1>
+          <p class="text-xs text-slate-500 hidden sm:block">一站式全能质检：Word 底层排版 + 标点规范 + 错别字语病 + AI 味评估</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 text-xs text-slate-500">
+        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-medium">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          <span id="apiHost" class="max-w-24 truncate sm:max-w-56"></span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 主体单工作区 -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+      <!-- 左侧：统一输入区（支持纯文本粘贴 + .docx 拖拽/点击上传） -->
+      <section id="dropZone" class="lg:col-span-5 bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/80 flex flex-col overflow-hidden lg:sticky lg:top-22 relative transition">
+        <!-- 拖拽上传遮罩层 -->
+        <div
+          id="dragOverlay"
+          class="hidden absolute inset-0 z-20 bg-indigo-50/92 backdrop-blur-[1px] border-2 border-dashed border-indigo-500 rounded-2xl flex flex-col items-center justify-center p-6 text-center pointer-events-none"
+        >
+          <div class="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-3">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+            </svg>
+          </div>
+          <p class="text-sm font-semibold text-indigo-900">松开鼠标导入文档</p>
+          <p class="mt-1 text-xs text-indigo-600">.docx 将启用「Word 底层排版 + AI」全链路深度体检（也支持 .txt / .pdf）</p>
+        </div>
+
+        <div class="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-semibold text-slate-900">文稿输入</h2>
+            <span id="charCount" class="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">0 字</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input id="fileInput" type="file" accept=".docx,.txt,.pdf" class="hidden" />
+            <button
+              id="uploadBtn"
+              type="button"
+              class="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg text-emerald-700 bg-emerald-50 hover:bg-emerald-100 font-medium transition-colors"
+              title="上传 .docx 进行全链路深度体检，或上传 .txt/.pdf 提取正文"
+            >
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              </svg>
+              上传 .docx
+            </button>
+            <button
+              id="fillSampleBtn"
+              type="button"
+              class="text-xs px-2.5 py-1.5 rounded-lg text-indigo-600 bg-indigo-50 hover:bg-indigo-100 font-medium transition-colors"
+            >
+              填入示例
+            </button>
+            <button
+              id="clearBtn"
+              type="button"
+              class="text-xs px-2.5 py-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 font-medium transition-colors"
+            >
+              清空
+            </button>
+          </div>
+        </div>
+
+        <div class="p-5 flex-1 flex flex-col gap-4">
+
+          <!-- 已选中 .docx 文件卡片（上传 .docx 后显示） -->
+          <div id="docxFileCard" class="hidden rounded-xl border border-indigo-200 bg-indigo-50/60 p-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex items-start gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <div id="docxFileName" class="text-sm font-semibold text-slate-900 truncate"></div>
+                  <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                    <span id="docxFileSize"></span>
+                    <span class="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-medium">Word 排版 + 标点 + AI 全链路体检</span>
+                  </div>
+                </div>
+              </div>
+              <button
+                id="removeDocxBtn"
+                type="button"
+                class="shrink-0 text-xs px-2.5 py-1 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-white transition font-medium"
+                title="移除文档，切回纯文本输入"
+              >
+                移除
+              </button>
+            </div>
+            <p class="mt-2.5 text-[11px] text-indigo-700/80">
+              点击下方「开始质检」，将一次性完成底层字体/缩进/行距/图注/表格体检、标点检查与 DeepSeek AI 味分析。
+            </p>
+          </div>
+
+          <!-- 未选中 .docx 时的轻量拖拽上传条 -->
+          <div
+            id="docxQuickDrop"
+            class="cursor-pointer rounded-xl border border-dashed border-slate-300 hover:border-indigo-400 bg-slate-50/70 hover:bg-indigo-50/40 px-4 py-3 flex items-center justify-between gap-3 transition"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-lg bg-white border border-slate-200 text-indigo-600 flex items-center justify-center shrink-0">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                </svg>
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-800 truncate">点击或拖拽上传 .docx Word 文档</div>
+                <div class="text-[11px] text-slate-500 truncate">自动开启底层格式深度体检 + AI 味全链路分析</div>
+              </div>
+            </div>
+            <span class="text-[11px] font-medium text-indigo-600 shrink-0">选择文件</span>
+          </div>
+
+          <!-- 纯文本输入框 -->
+          <textarea
+            id="articleInput"
+            rows="16"
+            placeholder="或直接在此粘贴 / 输入纯文本内容……&#10;&#10;• 粘贴纯文本：检测标点规范、错别字、语病与 AI 味（支持一键采纳替换）&#10;• 上传 .docx：额外深度体检字体混用、空格缩进、空行行距、图片图注与表格规范"
+            class="w-full flex-1 min-h-[320px] resize-y rounded-xl border border-slate-200 bg-slate-50/50 px-4 py-3.5 text-sm leading-7 text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-500 transition"
+          ></textarea>
+
+          <!-- 错误提示框 -->
+          <div id="errorBanner" class="hidden rounded-xl bg-rose-50 border border-rose-200 px-4 py-3 text-xs text-rose-700 leading-relaxed">
+            <div class="flex items-start gap-2">
+              <svg class="w-4 h-4 shrink-0 mt-0.5 text-rose-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span id="errorText"></span>
+            </div>
+          </div>
+
+          <!-- 检测模式切换开关：快速抽检 vs 全量检测 -->
+          <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200/70">
+            <button
+              id="modeQuickBtn"
+              type="button"
+              class="rounded-lg px-3 py-2 text-left transition bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-200"
+            >
+              <div class="text-xs font-semibold flex items-center justify-between">
+                <span>⚡ 快速抽检</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-medium">默认</span>
+              </div>
+              <div class="text-[11px] text-slate-500 mt-0.5">首中尾抽样，省时省费</div>
+            </button>
+            <button
+              id="modeFullBtn"
+              type="button"
+              class="rounded-lg px-3 py-2 text-left transition text-slate-600 hover:text-slate-900 hover:bg-white/60"
+            >
+              <div class="text-xs font-semibold flex items-center justify-between">
+                <span>🔍 全量检测</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-200/70 text-slate-600 font-medium">并发深查</span>
+              </div>
+              <div class="text-[11px] text-slate-500 mt-0.5">逐段全覆盖，不遗漏细节</div>
+            </button>
+          </div>
+
+          <!-- 多模态图文体检开关（上传 .docx 后显示） -->
+          <label
+            id="visionToggleWrap"
+            class="hidden cursor-pointer rounded-xl border border-sky-200/80 bg-sky-50/50 hover:bg-sky-50 px-3.5 py-2.5 flex items-start gap-2.5 transition"
+          >
+            <input
+              id="enableVisionCheckbox"
+              type="checkbox"
+              class="mt-0.5 h-4 w-4 rounded border-sky-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                <span>开启多模态图文体检 (GLM-4V)</span>
+                <span class="text-[10px] px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 font-medium">智谱视觉</span>
+              </div>
+              <p class="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                审查图文一致性、截图清晰度/杂物并拟定规范图注（快速模式抽前 3 图，全量模式全检）
+              </p>
+            </div>
+          </label>
+
+          <!-- 统一的开始质检按钮 -->
+          <button
+            id="checkBtn"
+            type="button"
+            class="w-full py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 disabled:bg-indigo-400 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-sm shadow-indigo-200 transition flex items-center justify-center gap-2"
+          >
+            <svg id="checkBtnIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <svg id="checkBtnSpinner" class="hidden w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+              <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+              <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"></path>
+            </svg>
+            <span id="checkBtnText">开始质检</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- 右侧：统一质检结果区 -->
+      <section class="lg:col-span-7 flex flex-col gap-5">
+
+        <!-- 初始空状态 -->
+        <div id="emptyState" class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/80 p-10 text-center">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-4">
+            <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+            </svg>
+          </div>
+          <h3 class="text-base font-semibold text-slate-900">一站式文稿与排版质检</h3>
+          <p class="mt-2 text-sm text-slate-500 max-w-md mx-auto leading-relaxed">
+            在左侧直接粘贴纯文本，或拖入 <code class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-xs">.docx</code> 文档后点击「开始质检」，系统将在右侧统一展示 AI 味评分、文档字体概览及全部修改建议。
+          </p>
+          <div class="mt-6 flex flex-wrap justify-center gap-2 text-xs">
+            <span class="px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200/70">Word排版</span>
+            <span class="px-2.5 py-1 rounded-full bg-sky-50 text-sky-700 border border-sky-200/70">图文视觉</span>
+            <span class="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/70">标点规范</span>
+            <span class="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-200/70">错别字与语病</span>
+            <span class="px-2.5 py-1 rounded-full bg-violet-50 text-violet-700 border border-violet-200/70">AI味与套话</span>
+          </div>
+        </div>
+
+        <!-- 加载状态（长文档专属提示） -->
+        <div id="loadingState" class="hidden bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/80 p-12 text-center">
+          <div class="w-12 h-12 mx-auto rounded-full border-4 border-indigo-100 border-t-indigo-600 animate-spin mb-4"></div>
+          <h3 id="loadingTitle" class="text-sm font-semibold text-slate-900">正在深度分析长文档，请稍候…</h3>
+          <p id="loadingSubtitle" class="mt-1.5 text-xs text-slate-500">正在执行排版体检、标点规则扫描与 DeepSeek 语义分析（长文档将自动分段处理）</p>
+        </div>
+
+        <!-- 统一质检结果主容器 -->
+        <div id="resultContainer" class="hidden flex flex-col gap-5">
+
+          <!-- 1. 综合评分与（可选）Word 文档概览卡片 -->
+          <div class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/80 p-5">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <h2 class="text-sm font-semibold text-slate-900">AI 味综合评分</h2>
+                <span id="scoreBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full"></span>
+                <span id="resultModeBadge" class="hidden text-xs font-medium px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700"></span>
+              </div>
+              <div class="flex items-baseline gap-1">
+                <span id="scoreValue" class="text-2xl font-bold tracking-tight text-slate-900">0</span>
+                <span class="text-xs text-slate-400">/ 100</span>
+              </div>
+            </div>
+
+            <!-- AI 味进度条 -->
+            <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+              <div id="scoreBar" class="h-full rounded-full transition-all duration-700 ease-out" style="width: 0%"></div>
+            </div>
+
+            <!-- 一句话总评 -->
+            <p id="scoreComment" class="mt-3.5 text-sm text-slate-600 bg-slate-50 rounded-xl px-4 py-3 border border-slate-100 leading-relaxed"></p>
+
+            <!-- Word 文档专属概览区（仅 .docx 模式显示） -->
+            <div id="docxStatsSection" class="hidden mt-5 pt-5 border-t border-slate-100">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <span class="text-xs font-semibold text-slate-700">Word 文档结构概览</span>
+                <span id="mainFontHint" class="text-xs text-slate-500"></span>
+              </div>
+
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+                <div class="rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2.5">
+                  <div class="text-[11px] text-slate-500">总段落数</div>
+                  <div id="statParagraphs" class="mt-0.5 text-lg font-bold text-slate-900">0</div>
+                </div>
+                <div class="rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2.5">
+                  <div class="text-[11px] text-slate-500">总字数</div>
+                  <div id="statChars" class="mt-0.5 text-lg font-bold text-slate-900">0</div>
+                </div>
+                <div class="rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2.5">
+                  <div class="text-[11px] text-slate-500">表格数量</div>
+                  <div id="statTables" class="mt-0.5 text-lg font-bold text-slate-900">0</div>
+                </div>
+                <div class="rounded-xl bg-slate-50 border border-slate-100 px-3.5 py-2.5">
+                  <div class="text-[11px] text-slate-500">嵌入图片</div>
+                  <div id="statImages" class="mt-0.5 text-lg font-bold text-slate-900">0</div>
+                </div>
+              </div>
+
+              <!-- 字体占比条 -->
+              <div>
+                <div class="text-[11px] font-medium text-slate-500 mb-2">全文档字体占比</div>
+                <div id="fontDistBar" class="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden flex"></div>
+                <div id="fontDistLegend" class="mt-2.5 flex flex-wrap gap-2 text-xs"></div>
+              </div>
+            </div>
+
+            <!-- 问题统计栏 -->
+            <div class="mt-4 pt-3.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <div class="flex flex-wrap items-center gap-4">
+                <span>共发现 <strong id="totalCount" class="text-slate-900">0</strong> 处问题</span>
+                <span id="pendingStatWrap">待处理 <strong id="pendingCount" class="text-indigo-600">0</strong> 处</span>
+                <span id="acceptedStatWrap">已采纳 <strong id="acceptedCount" class="text-emerald-600">0</strong> 处</span>
+              </div>
+              <button
+                id="acceptAllBtn"
+                type="button"
+                class="text-xs font-medium text-indigo-600 hover:text-indigo-800 hover:underline disabled:opacity-40 disabled:no-underline"
+              >
+                一键全部采纳
+              </button>
+            </div>
+          </div>
+
+          <!-- 2. 原文高亮标注卡片（纯文本模式时显示） -->
+          <div id="highlightCard" class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/80 overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-slate-900">原文高亮标注</h2>
+              <div class="flex flex-wrap items-center gap-2.5 text-[11px]">
+                <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-amber-200 border border-amber-400 inline-block"></i>标点规范</span>
+                <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-rose-200 border border-rose-400 inline-block"></i>错别字与语病</span>
+                <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-sm bg-violet-200 border border-violet-400 inline-block"></i>AI味与套话</span>
+              </div>
+            </div>
+            <div
+              id="highlightedPreview"
+              class="p-5 text-sm leading-8 text-slate-800 whitespace-pre-wrap break-words max-h-[320px] overflow-y-auto"
+            ></div>
+          </div>
+
+          <!-- 3. 统一问题筛选与建议卡片列表 -->
+          <div class="bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/80 overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 flex flex-col gap-3">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-sm font-semibold text-slate-900">质检问题清单</h2>
+                <span id="listHintText" class="text-[11px] text-slate-400"></span>
+              </div>
+              <!-- 统一的 5 个筛选标签：全部 / Word排版 / 标点规范 / 错别字与语病 / AI味与套话 -->
+              <div id="filterBar" class="flex flex-wrap items-center gap-1.5 text-xs"></div>
+            </div>
+
+            <div id="issuesList" class="p-4 flex flex-col gap-3 max-h-[560px] overflow-y-auto"></div>
+
+            <!-- 底部操作栏：一键复制 + 多格式导出 + 导出质检报告 -->
+            <div class="px-5 py-4 bg-slate-50/80 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <span id="footerTip" class="text-xs text-slate-500">采纳修改后会实时同步，支持无损导出多格式文档</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  id="copyFullTextBtn"
+                  type="button"
+                  class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold shadow-sm transition"
+                >
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                  <span id="copyBtnText">一键复制全文</span>
+                </button>
+
+                <!-- 导出文档下拉菜单 -->
+                <div class="relative" id="exportDropdownWrap">
+                  <button
+                    id="exportDropdownBtn"
+                    type="button"
+                    class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+                  >
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                    </svg>
+                    <span id="exportBtnText">导出文档</span>
+                    <svg class="w-3.5 h-3.5 opacity-80" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+                  <div
+                    id="exportDropdownMenu"
+                    class="hidden absolute right-0 bottom-full mb-2 w-64 rounded-xl bg-white shadow-lg ring-1 ring-slate-200 py-1.5 z-30"
+                  >
+                    <button
+                      id="exportAnnotatedBtn"
+                      type="button"
+                      class="hidden w-full px-3.5 py-2.5 text-left bg-amber-50/70 hover:bg-amber-100/80 border-b border-amber-200/70 flex items-center justify-between gap-2 transition"
+                    >
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold text-amber-900">💬 导出批注审稿版 (.docx)</div>
+                        <div id="exportAnnotatedHint" class="text-[11px] text-amber-700 truncate">写入原生 Word 批注，保留全部格式</div>
+                      </div>
+                      <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-amber-200/80 text-amber-900 font-semibold">原生批注</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-export-format="docx"
+                      class="w-full px-3.5 py-2 text-left hover:bg-indigo-50 flex items-center justify-between gap-2 transition"
+                    >
+                      <div>
+                        <div class="text-xs font-semibold text-slate-800">Word 文档 (.docx)</div>
+                        <div id="exportDocxHint" class="text-[11px] text-slate-500">自动排版生成整洁 Word</div>
+                      </div>
+                      <span class="text-[10px] px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 font-medium">推荐</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-export-format="md"
+                      class="w-full px-3.5 py-2 text-left hover:bg-indigo-50 transition"
+                    >
+                      <div class="text-xs font-semibold text-slate-800">Markdown (.md)</div>
+                      <div class="text-[11px] text-slate-500">适合公众号/笔记/文档平台</div>
+                    </button>
+                    <button
+                      type="button"
+                      data-export-format="txt"
+                      class="w-full px-3.5 py-2 text-left hover:bg-indigo-50 transition"
+                    >
+                      <div class="text-xs font-semibold text-slate-800">纯文本 (.txt)</div>
+                      <div class="text-[11px] text-slate-500">UTF-8 纯文本通用格式</div>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- 导出质检报告按钮 -->
+                <button
+                  id="exportReportBtn"
+                  type="button"
+                  class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-sm transition"
+                  title="将本次 AI 评分、文档概览与全部问题清单导出为 Markdown 报告留档"
+                >
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                  导出质检报告 (.md)
+                </button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 轻量 Toast 提示 -->
+  <div
+    id="toast"
+    class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-opacity duration-200"
+  ></div>
+
+  <dialog id="accessCodeDialog" aria-labelledby="accessCodeTitle" class="w-11/12 max-w-sm rounded-2xl p-6 shadow-xl backdrop:bg-slate-900/40">
+    <form method="dialog" autocomplete="off" class="space-y-4">
+      <h2 id="accessCodeTitle" class="text-base font-semibold text-slate-900">需要访问口令</h2>
+      <label for="accessCodeInput" class="sr-only">访问口令</label>
+      <input id="accessCodeInput" type="password" required autofocus placeholder="输入分享者提供的口令" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+      <div class="flex flex-row-reverse gap-2 text-sm font-medium">
+        <button value="confirm" class="rounded-lg bg-indigo-600 px-3 py-2 text-white hover:bg-indigo-700">确认并继续</button>
+        <button value="cancel" formnovalidate class="rounded-lg px-3 py-2 text-slate-700 hover:bg-slate-100">取消</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    const API_BASE = window.location.protocol === "file:" ? "http://127.0.0.1:8000" : "";
+    const CHECK_TEXT_URL = "/api/check";
+    const CHECK_DOCX_URL = "/api/check-docx";
+    const PARSE_FILE_URL = "/api/parse-file";
+    const EXPORT_URL = "/api/export";
+    const EXPORT_ANNOTATED_URL = "/api/export-annotated";
+
+    document.getElementById("apiHost").textContent = API_BASE ? new URL(API_BASE).host : window.location.host;
+    const accessCodeDialog = document.getElementById("accessCodeDialog");
+    const accessCodeInput = document.getElementById("accessCodeInput");
+    let accessCode = "";
+    let pendingAccessCodePrompt = null;
+
+    function requestAccessCode() {
+      if (!pendingAccessCodePrompt) {
+        pendingAccessCodePrompt = new Promise((resolve) => {
+          accessCodeDialog.returnValue = "";
+          accessCodeDialog.addEventListener("close", () => {
+            const enteredCode = accessCodeDialog.returnValue === "confirm" ? accessCodeInput.value : "";
+            accessCodeInput.value = "";
+            pendingAccessCodePrompt = null;
+            resolve(enteredCode);
+          }, { once: true });
+          accessCodeDialog.showModal();
+        });
+      }
+      return pendingAccessCodePrompt;
+    }
+
+    async function apiFetch(path, options) {
+      async function send(code) {
+        const headers = new Headers(options.headers);
+        if (code) headers.set("X-Access-Code", encodeURIComponent(code));
+        try {
+          return await fetch(API_BASE + path, { ...options, headers });
+        } catch (err) {
+          if (!(err instanceof TypeError)) throw err;
+          throw new Error(API_BASE
+            ? `无法连接到本地后端（${API_BASE}），请确认服务已启动。`
+            : "无法连接到后端服务，请稍后重试。");
+        }
+      }
+
+      const sentCode = accessCode;
+      const response = await send(sentCode);
+      if (response.status !== 401) return response;
+
+      if (sentCode === accessCode) accessCode = "";
+      const enteredCode = accessCode || await requestAccessCode();
+      if (!enteredCode) throw new Error("已取消输入访问口令。");
+      accessCode = enteredCode;
+
+      const retry = await send(enteredCode);
+      if (retry.status === 401 && accessCode === enteredCode) accessCode = "";
+      return retry;
+    }
+
+    const SAMPLE_TEXT = `总而言之,在当今数字化浪潮的背景下,我们必须以创新为抓手,全面赋能团队协作效率的显著提升.你是否也曾遇到过这样的困惑?
+
+在日常工作中，很多同事都表示"沟通成本太高"(尤其是跨部门对接时),这不仅让项目进度一拖再拖，还让大伙儿的精力被无谓的消耗掉了。
+
+
+
+值得注意的是，通过本次复盘会，使我们深刻认识到，构建高质量的协同新格局已然成为不可或缺的关键一环。`;
+
+    // 统一的筛选分组
+    const FILTER_GROUPS = ["全部", "Word排版", "图文视觉", "标点规范", "错别字与语病", "AI味与套话"];
+
+    const GROUP_STYLES = {
+      "Word排版": {
+        mark: "bg-indigo-100 text-indigo-900 border-b-2 border-indigo-500",
+        badge: "bg-indigo-50 text-indigo-700 ring-1 ring-indigo-200",
+      },
+      "图文视觉": {
+        mark: "bg-sky-100 text-sky-900 border-b-2 border-sky-500",
+        badge: "bg-sky-50 text-sky-700 ring-1 ring-sky-200",
+      },
+      "标点规范": {
+        mark: "bg-amber-100 text-amber-900 border-b-2 border-amber-500",
+        badge: "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
+      },
+      "错别字与语病": {
+        mark: "bg-rose-100 text-rose-900 border-b-2 border-rose-500",
+        badge: "bg-rose-50 text-rose-700 ring-1 ring-rose-200",
+      },
+      "AI味与套话": {
+        mark: "bg-violet-100 text-violet-900 border-b-2 border-violet-500",
+        badge: "bg-violet-50 text-violet-700 ring-1 ring-violet-200",
+      },
+    };
+
+    const SUB_CATEGORY_LABELS = {
+      font: "字体字号",
+      indent: "空格缩进",
+      spacing: "空行行距",
+      image: "图片图注",
+      table: "表格规范",
+      vision: "GLM-4V 视觉审查",
+    };
+
+    const SEVERITY_META = {
+      error: { label: "错误", cls: "bg-rose-100 text-rose-700" },
+      high: { label: "严重", cls: "bg-rose-100 text-rose-700" },
+      warning: { label: "警告", cls: "bg-amber-100 text-amber-800" },
+      medium: { label: "中等", cls: "bg-amber-100 text-amber-800" },
+      info: { label: "提示", cls: "bg-sky-100 text-sky-700" },
+      low: { label: "建议", cls: "bg-slate-100 text-slate-600" },
+    };
+
+    const FONT_BAR_COLORS = [
+      "bg-indigo-500",
+      "bg-emerald-500",
+      "bg-amber-500",
+      "bg-rose-500",
+      "bg-sky-500",
+      "bg-violet-500",
+      "bg-slate-400",
+    ];
+
+    // 应用状态
+    const state = {
+      checkMode: "quick", // "quick" | "full"
+      selectedDocxFile: null, // 若不为 null，点击「开始质检」走 /api/check-docx
+      lastResultMode: "text", // "text" | "docx"
+      fileId: null, // 后端缓存的原 .docx ID，用于无损导出
+      lastFilename: "",
+      extractedDocxText: "",
+      aiScore: 0,
+      aiComment: "",
+      docStats: null,
+      issues: [],
+      replacements: [], // 记录每次点击「采纳修改」的 { original_text, suggestion }
+      activeFilter: "全部",
+    };
+
+    // DOM 引用
+    const dropZone = document.getElementById("dropZone");
+    const dragOverlay = document.getElementById("dragOverlay");
+    const fileInput = document.getElementById("fileInput");
+    const uploadBtn = document.getElementById("uploadBtn");
+    const fillSampleBtn = document.getElementById("fillSampleBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const docxFileCard = document.getElementById("docxFileCard");
+    const docxFileName = document.getElementById("docxFileName");
+    const docxFileSize = document.getElementById("docxFileSize");
+    const removeDocxBtn = document.getElementById("removeDocxBtn");
+    const docxQuickDrop = document.getElementById("docxQuickDrop");
+    const articleInput = document.getElementById("articleInput");
+    const charCount = document.getElementById("charCount");
+    const errorBanner = document.getElementById("errorBanner");
+    const errorText = document.getElementById("errorText");
+    const modeQuickBtn = document.getElementById("modeQuickBtn");
+    const modeFullBtn = document.getElementById("modeFullBtn");
+    const visionToggleWrap = document.getElementById("visionToggleWrap");
+    const enableVisionCheckbox = document.getElementById("enableVisionCheckbox");
+    const checkBtn = document.getElementById("checkBtn");
+    const checkBtnIcon = document.getElementById("checkBtnIcon");
+    const checkBtnSpinner = document.getElementById("checkBtnSpinner");
+    const checkBtnText = document.getElementById("checkBtnText");
+
+    const emptyState = document.getElementById("emptyState");
+    const loadingState = document.getElementById("loadingState");
+    const loadingTitle = document.getElementById("loadingTitle");
+    const loadingSubtitle = document.getElementById("loadingSubtitle");
+    const resultContainer = document.getElementById("resultContainer");
+
+    const scoreValue = document.getElementById("scoreValue");
+    const scoreBadge = document.getElementById("scoreBadge");
+    const resultModeBadge = document.getElementById("resultModeBadge");
+    const scoreBar = document.getElementById("scoreBar");
+    const scoreComment = document.getElementById("scoreComment");
+
+    const docxStatsSection = document.getElementById("docxStatsSection");
+    const mainFontHint = document.getElementById("mainFontHint");
+    const statParagraphs = document.getElementById("statParagraphs");
+    const statChars = document.getElementById("statChars");
+    const statTables = document.getElementById("statTables");
+    const statImages = document.getElementById("statImages");
+    const fontDistBar = document.getElementById("fontDistBar");
+    const fontDistLegend = document.getElementById("fontDistLegend");
+
+    const totalCount = document.getElementById("totalCount");
+    const pendingStatWrap = document.getElementById("pendingStatWrap");
+    const acceptedStatWrap = document.getElementById("acceptedStatWrap");
+    const pendingCount = document.getElementById("pendingCount");
+    const acceptedCount = document.getElementById("acceptedCount");
+    const acceptAllBtn = document.getElementById("acceptAllBtn");
+
+    const highlightCard = document.getElementById("highlightCard");
+    const highlightedPreview = document.getElementById("highlightedPreview");
+    const listHintText = document.getElementById("listHintText");
+    const filterBar = document.getElementById("filterBar");
+    const issuesList = document.getElementById("issuesList");
+    const footerTip = document.getElementById("footerTip");
+    const copyFullTextBtn = document.getElementById("copyFullTextBtn");
+    const copyBtnText = document.getElementById("copyBtnText");
+    const exportDropdownWrap = document.getElementById("exportDropdownWrap");
+    const exportDropdownBtn = document.getElementById("exportDropdownBtn");
+    const exportBtnText = document.getElementById("exportBtnText");
+    const exportDropdownMenu = document.getElementById("exportDropdownMenu");
+    const exportAnnotatedBtn = document.getElementById("exportAnnotatedBtn");
+    const exportAnnotatedHint = document.getElementById("exportAnnotatedHint");
+    const exportDocxHint = document.getElementById("exportDocxHint");
+    const exportReportBtn = document.getElementById("exportReportBtn");
+    const toastEl = document.getElementById("toast");
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove("opacity-0");
+      toastEl.classList.add("opacity-100");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove("opacity-100");
+        toastEl.classList.add("opacity-0");
+      }, 2200);
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function formatFileSize(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function formatDisplaySnippet(str) {
+      if (/^[\r\n \t]+$/.test(str)) {
+        const newlines = (str.match(/\n/g) || []).length;
+        return `[连续 ${Math.max(1, newlines - 1)} 行空行]`;
+      }
+      return str;
+    }
+
+    function updateCharCount() {
+      if (state.selectedDocxFile) {
+        charCount.textContent = "Word 模式";
+      } else {
+        charCount.textContent = `${articleInput.value.length} 字`;
+      }
+    }
+
+    function showError(msg) {
+      errorText.textContent = msg;
+      errorBanner.classList.remove("hidden");
+    }
+
+    function hideError() {
+      errorBanner.classList.add("hidden");
+    }
+
+    function attachDocxFile(file) {
+      state.selectedDocxFile = file;
+      docxFileName.textContent = file.name;
+      docxFileSize.textContent = formatFileSize(file.size);
+      docxFileCard.classList.remove("hidden");
+      docxQuickDrop.classList.add("hidden");
+      visionToggleWrap.classList.remove("hidden");
+      articleInput.classList.add("opacity-50");
+      articleInput.placeholder = "已选中 Word 文档，点击「开始质检」将直接体检该 .docx；如需改用纯文本，请先点击上方「移除」。";
+      updateCharCount();
+      hideError();
+      showToast(`已选中「${file.name}」，点击「开始质检」即可全链路体检`);
+    }
+
+    function detachDocxFile() {
+      state.selectedDocxFile = null;
+      fileInput.value = "";
+      docxFileCard.classList.add("hidden");
+      docxQuickDrop.classList.remove("hidden");
+      visionToggleWrap.classList.add("hidden");
+      articleInput.classList.remove("opacity-50");
+      articleInput.placeholder =
+        "或直接在此粘贴 / 输入纯文本内容……\n\n• 粘贴纯文本：检测标点规范、错别字、语病与 AI 味（支持一键采纳替换）\n• 上传 .docx：额外深度体检字体混用、空格缩进、空行行距、图片图注与表格规范";
+      updateCharCount();
+    }
+
+    async function handleIncomingFile(file) {
+      if (!file) return;
+      const lower = file.name.toLowerCase();
+      if (lower.endsWith(".docx")) {
+        attachDocxFile(file);
+        return;
+      }
+      if (lower.endsWith(".txt") || lower.endsWith(".pdf")) {
+        // 兼容 .txt / .pdf：自动提取纯文本填入左侧输入框
+        hideError();
+        showToast(`正在提取「${file.name}」中的文本…`);
+        try {
+          const fd = new FormData();
+          fd.append("file", file);
+          const resp = await apiFetch(PARSE_FILE_URL, { method: "POST", body: fd });
+          const data = await resp.json().catch(() => ({}));
+          if (!resp.ok) throw new Error(data.detail || "文件解析失败");
+          detachDocxFile();
+          articleInput.value = data.text || "";
+          updateCharCount();
+          showToast(`已导入「${data.filename}」（共 ${articleInput.value.length} 字）`);
+        } catch (err) {
+          showError(err.message);
+        }
+        return;
+      }
+      showError("仅支持上传 .docx（推荐，全链路深度体检）、.txt 或 .pdf 文档。");
+    }
+
+    function setCheckMode(mode) {
+      state.checkMode = mode === "full" ? "full" : "quick";
+      const activeCls = "rounded-lg px-3 py-2 text-left transition bg-white text-indigo-700 shadow-sm ring-1 ring-indigo-200";
+      const idleCls = "rounded-lg px-3 py-2 text-left transition text-slate-600 hover:text-slate-900 hover:bg-white/60";
+      modeQuickBtn.className = state.checkMode === "quick" ? activeCls : idleCls;
+      modeFullBtn.className = state.checkMode === "full" ? activeCls : idleCls;
+    }
+
+    function setLoading(isLoading, isLongDoc = false) {
+      checkBtn.disabled = isLoading;
+      checkBtnIcon.classList.toggle("hidden", isLoading);
+      checkBtnSpinner.classList.toggle("hidden", !isLoading);
+      const isFull = state.checkMode === "full";
+      checkBtnText.textContent = isLoading
+        ? isFull
+          ? "正在全量深度分析…"
+          : isLongDoc
+          ? "正在快速抽检长文档…"
+          : "正在质检中…"
+        : "开始质检";
+
+      if (isLoading) {
+        if (isFull && isLongDoc) {
+          loadingTitle.textContent = "正在全量逐段深度分析长文档，请稍候…";
+          loadingSubtitle.textContent = "已开启全量并发深查（约 2500 字/块，4 路并发），同时完成 Word 底层排版与标点全量体检";
+        } else if (isLongDoc) {
+          loadingTitle.textContent = "正在快速抽检长文档，请稍候…";
+          loadingSubtitle.textContent = "Word 底层排版与标点规则全量执行，AI 语义按首/中/尾均匀抽样分析";
+        } else {
+          loadingTitle.textContent = "正在全面质检文稿，请稍候…";
+          loadingSubtitle.textContent = "正在扫描标点排版规范并调用 DeepSeek 分析错别字、语病与 AI 味";
+        }
+        emptyState.classList.add("hidden");
+        resultContainer.classList.add("hidden");
+        loadingState.classList.remove("hidden");
+      } else {
+        loadingState.classList.add("hidden");
+      }
+    }
+
+    async function copyToClipboard(text, successMsg) {
+      if (!text) return;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const temp = document.createElement("textarea");
+          temp.value = text;
+          temp.style.position = "fixed";
+          temp.style.opacity = "0";
+          document.body.appendChild(temp);
+          temp.select();
+          document.execCommand("copy");
+          document.body.removeChild(temp);
+        }
+        if (successMsg) showToast(successMsg);
+      } catch {
+        showToast("复制失败，请手动复制");
+      }
+    }
+
+    function renderScoreAndStats() {
+      const score = Math.max(0, Math.min(100, Number(state.aiScore) || 0));
+      scoreValue.textContent = score;
+      scoreBar.style.width = `${score}%`;
+      scoreComment.textContent = state.aiComment || "整体表达较为自然。";
+
+      let barColor = "bg-emerald-500";
+      let badgeText = "人味十足";
+      let badgeCls = "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200";
+      if (score > 65) {
+        barColor = "bg-rose-500";
+        badgeText = "AI 味较浓";
+        badgeCls = "bg-rose-50 text-rose-700 ring-1 ring-rose-200";
+      } else if (score > 30) {
+        barColor = "bg-amber-500";
+        badgeText = "略带模板腔";
+        badgeCls = "bg-amber-50 text-amber-800 ring-1 ring-amber-200";
+      }
+
+      scoreBar.className = `h-full rounded-full transition-all duration-700 ease-out ${barColor}`;
+      scoreBadge.textContent = badgeText;
+      scoreBadge.className = `text-xs font-medium px-2.5 py-0.5 rounded-full ${badgeCls}`;
+
+      // Word 文档概览区
+      if (state.lastResultMode === "docx" && state.docStats) {
+        const st = state.docStats;
+        resultModeBadge.textContent = "Word 全链路体检";
+        resultModeBadge.classList.remove("hidden");
+        docxStatsSection.classList.remove("hidden");
+
+        statParagraphs.textContent = st.total_paragraphs ?? 0;
+        statChars.textContent = (st.total_chars ?? 0).toLocaleString();
+        statTables.textContent = st.table_count ?? 0;
+        statImages.textContent = st.image_count ?? 0;
+
+        const sizeText = st.main_font_size_pt ? ` · ${st.main_font_size_pt}pt` : "";
+        mainFontHint.textContent = `正文主流字体：${st.main_font || "未知"}${sizeText}`;
+
+        const fontStats = st.font_stats || [];
+        if (fontStats.length === 0) {
+          fontDistBar.innerHTML = '<div class="w-full h-full bg-slate-200"></div>';
+          fontDistLegend.innerHTML = '<span class="text-slate-400">未检测到正文文字字体信息</span>';
+        } else {
+          fontDistBar.innerHTML = fontStats
+            .map((item, idx) => {
+              const color = FONT_BAR_COLORS[idx % FONT_BAR_COLORS.length];
+              return `<div class="${color} h-full" style="width: ${Math.max(item.percentage, 1)}%" title="${escapeHtml(item.font)}: ${item.percentage}% (${item.char_count} 字)"></div>`;
+            })
+            .join("");
+
+          fontDistLegend.innerHTML = fontStats
+            .map((item, idx) => {
+              const color = FONT_BAR_COLORS[idx % FONT_BAR_COLORS.length];
+              return `
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/70 text-slate-700">
+                  <i class="w-2.5 h-2.5 rounded-sm ${color} inline-block"></i>
+                  <span class="font-medium">${escapeHtml(item.font)}</span>
+                  <span class="text-slate-500">${item.percentage}%</span>
+                </span>
+              `;
+            })
+            .join("");
+        }
+      } else {
+        resultModeBadge.classList.add("hidden");
+        docxStatsSection.classList.add("hidden");
+      }
+    }
+
+    function renderStatsBar() {
+      const total = state.issues.length;
+      const replaceableIssues = state.issues.filter((i) => Boolean(i.original_text));
+      const accepted = replaceableIssues.filter((i) => i.accepted).length;
+      const pending = replaceableIssues.length - accepted;
+
+      totalCount.textContent = total;
+      pendingCount.textContent = pending;
+      acceptedCount.textContent = accepted;
+
+      const hasReplaceable = replaceableIssues.length > 0;
+      pendingStatWrap.classList.toggle("hidden", !hasReplaceable);
+      acceptedStatWrap.classList.toggle("hidden", !hasReplaceable);
+      acceptAllBtn.classList.toggle("hidden", !hasReplaceable);
+      acceptAllBtn.disabled = pending === 0;
+
+      const isDocxMode = state.lastResultMode === "docx";
+      const canExportAnnotated = isDocxMode && Boolean(state.fileId);
+      exportAnnotatedBtn.classList.toggle("hidden", !canExportAnnotated);
+      if (canExportAnnotated) {
+        exportAnnotatedHint.textContent =
+          state.activeFilter === "全部"
+            ? "写入当前全部未采纳问题为原生批注"
+            : `仅写入「${state.activeFilter}」分类为原生批注`;
+      }
+
+      if (isDocxMode) {
+        listHintText.textContent = "可「采纳修改」用于无损导出原 Word，或「复制定位词」回 Word 查找";
+        footerTip.textContent = state.fileId
+          ? `已记录 ${state.replacements.length} 处采纳修改，导出 .docx 将原地无损写回原 Word`
+          : "支持导出 Word / Markdown / 纯文本或完整质检报告";
+        copyBtnText.textContent = "复制纯文本";
+        exportDocxHint.textContent = state.fileId
+          ? "原文档无损替换（保留图片/表格/样式）"
+          : "自动排版生成整洁 Word";
+      } else {
+        listHintText.textContent = "点击「采纳修改」可直接同步替换左侧原文";
+        footerTip.textContent = "采纳修改后会实时同步至左侧原文，可一键复制或导出文档";
+        copyBtnText.textContent = "一键复制全文";
+        exportDocxHint.textContent = "自动排版生成整洁 Word（宋体 1.5 倍行距）";
+      }
+    }
+
+    function renderHighlightedText() {
+      if (state.lastResultMode !== "text") {
+        highlightCard.classList.add("hidden");
+        return;
+      }
+      highlightCard.classList.remove("hidden");
+
+      const text = articleInput.value;
+      if (!text) {
+        highlightedPreview.innerHTML = '<span class="text-slate-400">暂无内容</span>';
+        return;
+      }
+
+      const candidates = [];
+      for (const issue of state.issues) {
+        if (issue.accepted || !issue.original_text) continue;
+        const idx = text.indexOf(issue.original_text);
+        if (idx !== -1) {
+          candidates.push({ start: idx, end: idx + issue.original_text.length, issue });
+        }
+      }
+
+      candidates.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+      const nonOverlapping = [];
+      let lastEnd = 0;
+      for (const span of candidates) {
+        if (span.start >= lastEnd) {
+          nonOverlapping.push(span);
+          lastEnd = span.end;
+        }
+      }
+
+      let html = "";
+      let cursor = 0;
+      for (const span of nonOverlapping) {
+        if (span.start > cursor) {
+          html += escapeHtml(text.slice(cursor, span.start));
+        }
+        const style = GROUP_STYLES[span.issue.group] || GROUP_STYLES["标点规范"];
+        const rawSlice = text.slice(span.start, span.end);
+        if (/^[\r\n \t]+$/.test(rawSlice)) {
+          html += `\n<span class="highlight-mark inline-block my-1 text-xs font-medium ${style.mark}" data-issue-id="${span.issue.id}">${escapeHtml(formatDisplaySnippet(rawSlice))}</span>\n`;
+        } else {
+          html += `<mark class="highlight-mark ${style.mark}" data-issue-id="${span.issue.id}" title="${escapeHtml(span.issue.group + "：" + span.issue.reason)}">${escapeHtml(rawSlice)}</mark>`;
+        }
+        cursor = span.end;
+      }
+      if (cursor < text.length) {
+        html += escapeHtml(text.slice(cursor));
+      }
+
+      highlightedPreview.innerHTML = html;
+      highlightedPreview.querySelectorAll("[data-issue-id]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const id = el.getAttribute("data-issue-id");
+          let card = document.getElementById(`issue-card-${id}`);
+          if (!card && state.activeFilter !== "全部") {
+            state.activeFilter = "全部";
+            renderFilters();
+            renderIssuesList();
+            card = document.getElementById(`issue-card-${id}`);
+          }
+          if (card) {
+            card.scrollIntoView({ behavior: "smooth", block: "center" });
+            card.classList.remove("card-flash");
+            void card.offsetWidth;
+            card.classList.add("card-flash");
+          }
+        });
+      });
+    }
+
+    function renderFilters() {
+      filterBar.innerHTML = FILTER_GROUPS.map((grp) => {
+        const count =
+          grp === "全部"
+            ? state.issues.length
+            : state.issues.filter((i) => i.group === grp).length;
+        const active = state.activeFilter === grp;
+        const cls = active
+          ? "bg-indigo-600 text-white shadow-sm"
+          : "bg-slate-100 text-slate-600 hover:bg-slate-200";
+        return `<button type="button" data-filter="${escapeHtml(grp)}" class="px-3 py-1.5 rounded-lg font-medium transition ${cls}">${escapeHtml(grp)} (${count})</button>`;
+      }).join("");
+
+      filterBar.querySelectorAll("[data-filter]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          state.activeFilter = btn.getAttribute("data-filter");
+          renderFilters();
+          renderStatsBar();
+          renderIssuesList();
+        });
+      });
+    }
+
+    function acceptIssue(issueId, silent = false) {
+      const issue = state.issues.find((i) => i.id === issueId);
+      if (!issue || issue.accepted || !issue.original_text) return false;
+
+      if (state.lastResultMode === "text") {
+        const currentText = articleInput.value;
+        if (!currentText.includes(issue.original_text)) {
+          if (!silent) showToast("原文中已找不到该片段，可能已被其他修改覆盖");
+          return false;
+        }
+        articleInput.value = currentText.replace(issue.original_text, issue.suggestion);
+        updateCharCount();
+      } else {
+        if (state.extractedDocxText.includes(issue.original_text)) {
+          state.extractedDocxText = state.extractedDocxText.replace(
+            issue.original_text,
+            issue.suggestion
+          );
+        }
+      }
+
+      issue.accepted = true;
+      state.replacements.push({
+        original_text: issue.original_text,
+        suggestion: issue.suggestion,
+      });
+
+      renderStatsBar();
+      renderHighlightedText();
+      renderIssuesList();
+      if (!silent) {
+        showToast(
+          state.lastResultMode === "docx"
+            ? "已记录该修改，导出 .docx 时将无损写回原 Word"
+            : "已采纳修改并同步更新原文"
+        );
+      }
+      return true;
+    }
+
+    function renderIssuesList() {
+      const filtered =
+        state.activeFilter === "全部"
+          ? state.issues
+          : state.issues.filter((i) => i.group === state.activeFilter);
+
+      if (filtered.length === 0) {
+        issuesList.innerHTML = `
+          <div class="py-10 text-center text-sm text-slate-400">
+            ${state.issues.length === 0 ? "🎉 太棒了！暂未发现明显的排版、标点、错别字或 AI 味问题。" : `「${escapeHtml(state.activeFilter)}」分类下暂无问题。`}
+          </div>
+        `;
+        return;
+      }
+
+      issuesList.innerHTML = filtered
+        .map((issue) => {
+          const grpStyle = GROUP_STYLES[issue.group] || GROUP_STYLES["标点规范"];
+          const subLabel = SUB_CATEGORY_LABELS[issue.category] || issue.category;
+          const sev = SEVERITY_META[issue.severity] || SEVERITY_META.medium;
+          const hasParagraph = issue.paragraph_index !== null && issue.paragraph_index !== undefined;
+          const canAccept = Boolean(issue.original_text);
+
+          const acceptHtml = canAccept
+            ? issue.accepted
+              ? `<span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                  已采纳
+                </span>`
+              : `<button type="button" data-accept-id="${issue.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white text-xs font-semibold transition">采纳修改</button>`
+            : "";
+
+          const locateHtml = state.lastResultMode === "docx"
+            ? `<button type="button" data-locate-id="${issue.id}" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-700 text-xs font-medium transition" title="复制定位词，回 Word 按 Ctrl+F 秒定位">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                定位词
+              </button>`
+            : "";
+
+          const actionBtnHtml = `<div class="flex items-center gap-1.5">${locateHtml}${acceptHtml}</div>`;
+
+          let bodyHtml = "";
+          if (issue.category === "vision") {
+            const thumbHtml = issue.thumbnail_base64
+              ? `<div class="shrink-0 w-28 sm:w-32 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 flex items-center justify-center">
+                  <img src="${issue.thumbnail_base64}" alt="图片缩略图" class="w-full h-24 sm:h-28 object-contain bg-white" />
+                </div>`
+              : "";
+            const captionHtml = issue.caption_suggestion
+              ? `<div class="mt-2 rounded-lg bg-sky-50/80 border border-sky-100 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <div class="text-sky-900 min-w-0">
+                    <span class="font-semibold text-sky-700">建议图注：</span>
+                    <span>${escapeHtml(issue.caption_suggestion)}</span>
+                  </div>
+                  <button
+                    type="button"
+                    data-copy-caption="${issue.id}"
+                    class="shrink-0 text-[11px] px-2 py-0.5 rounded bg-white hover:bg-sky-100 text-sky-700 border border-sky-200 font-medium transition"
+                  >
+                    复制图注
+                  </button>
+                </div>`
+              : "";
+            bodyHtml = `
+              <div class="flex flex-col sm:flex-row gap-3.5 items-start">
+                ${thumbHtml}
+                <div class="flex-1 min-w-0">
+                  <p class="text-xs text-slate-700 leading-relaxed mb-1.5">
+                    <span class="font-semibold text-slate-900">视觉审查：</span>${escapeHtml(issue.reason)}
+                  </p>
+                  <p class="text-xs text-emerald-700 bg-emerald-50/60 border border-emerald-100 rounded-lg px-3 py-2 leading-relaxed">
+                    <span class="font-semibold">改进建议：</span>${escapeHtml(issue.suggestion)}
+                  </p>
+                  ${captionHtml}
+                </div>
+              </div>
+            `;
+          } else if (issue.original_text) {
+            bodyHtml = `
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs mb-2.5">
+                <div class="rounded-lg bg-rose-50/70 border border-rose-100 px-3 py-2">
+                  <div class="text-[11px] text-rose-500 font-medium mb-1">原文片段</div>
+                  <div class="text-slate-700 line-through decoration-rose-400/80 break-all whitespace-pre-wrap">${escapeHtml(formatDisplaySnippet(issue.original_text))}</div>
+                </div>
+                <div class="rounded-lg bg-emerald-50/70 border border-emerald-100 px-3 py-2">
+                  <div class="text-[11px] text-emerald-600 font-medium mb-1">建议修改</div>
+                  <div class="text-slate-900 font-medium break-all whitespace-pre-wrap">${escapeHtml(formatDisplaySnippet(issue.suggestion))}</div>
+                </div>
+              </div>
+              <p class="text-xs text-slate-600 leading-relaxed"><span class="font-semibold text-slate-800">原因：</span>${escapeHtml(issue.reason)}</p>
+            `;
+          } else {
+            bodyHtml = `
+              <div class="rounded-lg bg-slate-50 border border-slate-100 px-3 py-2 text-xs text-slate-700 mb-2.5 font-mono break-all">
+                ${escapeHtml(issue.snippet || "[结构定位]")}
+              </div>
+              <p class="text-xs text-slate-700 leading-relaxed mb-1.5"><span class="font-semibold text-slate-900">问题：</span>${escapeHtml(issue.reason)}</p>
+              <p class="text-xs text-emerald-700 bg-emerald-50/60 border border-emerald-100 rounded-lg px-3 py-2 leading-relaxed"><span class="font-semibold">修改建议：</span>${escapeHtml(issue.suggestion)}</p>
+            `;
+          }
+
+          return `
+            <article
+              id="issue-card-${issue.id}"
+              class="rounded-xl border p-4 transition ${
+                issue.accepted
+                  ? "bg-emerald-50/40 border-emerald-200/70 opacity-75"
+                  : "bg-white border-slate-200/80 hover:border-indigo-200"
+              }"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${
+                    hasParagraph
+                      ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-md bg-slate-900 text-white text-xs font-bold tracking-wide">第 ${issue.paragraph_index} 段</span>`
+                      : ""
+                  }
+                  <span class="text-xs font-medium px-2 py-0.5 rounded-md ${grpStyle.badge}">${escapeHtml(issue.group)}</span>
+                  ${
+                    subLabel && subLabel !== issue.group
+                      ? `<span class="text-[11px] px-2 py-0.5 rounded-md bg-slate-100 text-slate-600">${escapeHtml(subLabel)}</span>`
+                      : ""
+                  }
+                  <span class="text-[11px] font-medium px-2 py-0.5 rounded-md ${sev.cls}">${sev.label}</span>
+                </div>
+                ${actionBtnHtml}
+              </div>
+              ${bodyHtml}
+            </article>
+          `;
+        })
+        .join("");
+
+      issuesList.querySelectorAll("[data-accept-id]").forEach((btn) => {
+        btn.addEventListener("click", () => acceptIssue(Number(btn.getAttribute("data-accept-id"))));
+      });
+
+      issuesList.querySelectorAll("[data-locate-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = Number(btn.getAttribute("data-locate-id"));
+          const item = state.issues.find((i) => i.id === id);
+          if (!item) return;
+          const raw = item.original_text || item.snippet || "";
+          const clean = raw.replace(/^\[.*?\]\s*/, "").replace(/…$/, "").slice(0, 18).trim();
+          if (!clean) {
+            showToast("该条为结构标记，请按段号在 Word 中查看");
+            return;
+          }
+          copyToClipboard(clean, `已复制定位词「${clean}」，回 Word 按 Ctrl+F 即可定位`);
+        });
+      });
+
+      issuesList.querySelectorAll("[data-copy-caption]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const id = Number(btn.getAttribute("data-copy-caption"));
+          const item = state.issues.find((i) => i.id === id);
+          if (item && item.caption_suggestion) {
+            copyToClipboard(item.caption_suggestion, `已复制建议图注「${item.caption_suggestion}」`);
+          }
+        });
+      });
+    }
+
+    async function runCheck() {
+      hideError();
+
+      const isDocx = Boolean(state.selectedDocxFile);
+      const text = articleInput.value;
+
+      if (!isDocx && !text.trim()) {
+        showError("请先在左侧粘贴文章内容，或上传一个 .docx Word 文档。");
+        return;
+      }
+
+      const isLongDoc = isDocx || text.length > 2500;
+      setLoading(true, isLongDoc);
+
+      try {
+        let resp;
+        if (isDocx) {
+          const formData = new FormData();
+          formData.append("file", state.selectedDocxFile);
+          formData.append("mode", state.checkMode);
+          formData.append("enable_vision", enableVisionCheckbox.checked ? "true" : "false");
+          resp = await apiFetch(CHECK_DOCX_URL, { method: "POST", body: formData });
+        } else {
+          resp = await apiFetch(CHECK_TEXT_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text, mode: state.checkMode }),
+          });
+        }
+
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(data.detail || `接口请求失败（HTTP ${resp.status}）`);
+        }
+
+        state.lastResultMode = data.mode || (isDocx ? "docx" : "text");
+        state.fileId = data.file_id || null;
+        state.lastFilename = data.filename || (isDocx ? state.selectedDocxFile.name : "质检润色文稿");
+        state.extractedDocxText = data.extracted_text || "";
+        state.aiScore = data.ai_flavor_score ?? 0;
+        state.aiComment = data.ai_flavor_comment ?? "";
+        state.docStats = data.doc_stats || null;
+        state.replacements = [];
+        state.issues = (data.issues || []).map((item, idx) => ({
+          ...item,
+          id: idx + 1,
+          accepted: false,
+        }));
+        state.activeFilter = "全部";
+
+        renderScoreAndStats();
+        renderStatsBar();
+        renderFilters();
+        renderHighlightedText();
+        renderIssuesList();
+
+        resultContainer.classList.remove("hidden");
+      } catch (err) {
+        emptyState.classList.remove("hidden");
+        showError(err.message);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function triggerBlobDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function exportDocument(format) {
+      exportDropdownMenu.classList.add("hidden");
+      const currentText =
+        state.lastResultMode === "docx" ? state.extractedDocxText : articleInput.value;
+
+      if (!currentText.trim() && !(format === "docx" && state.fileId)) {
+        showToast("当前没有可导出的正文内容");
+        return;
+      }
+
+      exportBtnText.textContent = "导出中…";
+      exportDropdownBtn.disabled = true;
+
+      try {
+        const resp = await apiFetch(EXPORT_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            format,
+            text: currentText,
+            file_id: state.lastResultMode === "docx" ? state.fileId : null,
+            filename: state.lastFilename || "质检润色文稿",
+            replacements: state.replacements,
+          }),
+        });
+
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          throw new Error(errData.detail || `导出失败（HTTP ${resp.status}）`);
+        }
+
+        const blob = await resp.blob();
+        const base = (state.lastFilename || "质检润色文稿").replace(/\.[^.]+$/, "");
+        let downloadName = `${base}.${format}`;
+        const cd = resp.headers.get("Content-Disposition") || "";
+        const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+        if (utf8Match && utf8Match[1]) {
+          try {
+            downloadName = decodeURIComponent(utf8Match[1]);
+          } catch {}
+        }
+
+        triggerBlobDownload(blob, downloadName);
+        showToast(`已导出「${downloadName}」`);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        exportBtnText.textContent = "导出文档";
+        exportDropdownBtn.disabled = false;
+      }
+    }
+
+    async function exportAnnotatedDocx() {
+      exportDropdownMenu.classList.add("hidden");
+      if (state.lastResultMode !== "docx" || !state.fileId) {
+        showToast("仅上传 .docx 质检后支持导出原生批注审稿版");
+        return;
+      }
+
+      // 优先导出当前筛选标签下的未采纳问题（若全部已采纳则导出当前筛选下的全部问题）
+      const inCurrentFilter =
+        state.activeFilter === "全部"
+          ? state.issues
+          : state.issues.filter((i) => i.group === state.activeFilter);
+      const unaccepted = inCurrentFilter.filter((i) => !i.accepted);
+      const targetIssues = unaccepted.length > 0 ? unaccepted : inCurrentFilter;
+
+      if (targetIssues.length === 0) {
+        showToast("当前筛选分类下没有可写入批注的问题");
+        return;
+      }
+
+      // 去掉缩略图 Base64 字段，保持请求体轻量极速
+      const lightIssues = targetIssues.map(({ thumbnail_base64, ...rest }) => rest);
+
+      exportBtnText.textContent = "生成批注中…";
+      exportDropdownBtn.disabled = true;
+
+      try {
+        const resp = await apiFetch(EXPORT_ANNOTATED_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            file_id: state.fileId,
+            filename: state.lastFilename || "质检文档.docx",
+            issues: lightIssues,
+          }),
+        });
+
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => ({}));
+          throw new Error(errData.detail || `导出批注版失败（HTTP ${resp.status}）`);
+        }
+
+        const blob = await resp.blob();
+        const base = (state.lastFilename || "质检文档").replace(/\.[^.]+$/, "");
+        let downloadName = `${base}_批注审稿版.docx`;
+        const cd = resp.headers.get("Content-Disposition") || "";
+        const utf8Match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+        if (utf8Match && utf8Match[1]) {
+          try {
+            downloadName = decodeURIComponent(utf8Match[1]);
+          } catch {}
+        }
+
+        triggerBlobDownload(blob, downloadName);
+        showToast(`已导出「${downloadName}」（共写入 ${Math.min(lightIssues.length, 200)} 条批注）`);
+      } catch (err) {
+        showError(err.message);
+      } finally {
+        exportBtnText.textContent = "导出文档";
+        exportDropdownBtn.disabled = false;
+      }
+    }
+
+    function exportQcReportMd() {
+      const now = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+      const readableTime = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+      const lines = [
+        `# 文稿与排版质检报告`,
+        ``,
+        `- **检测对象**：${state.lastFilename || "纯文本输入"}`,
+        `- **检测模式**：${state.checkMode === "full" ? "全量检测（逐段深查）" : "快速抽检（首中尾抽样）"}`,
+        `- **生成时间**：${readableTime}`,
+        `- **AI 味综合评分**：**${state.aiScore} / 100**`,
+        `- **综合总评**：${state.aiComment || "无"}`,
+        `- **问题总数**：${state.issues.length} 处（已采纳 ${state.replacements.length} 处）`,
+        ``,
+      ];
+
+      if (state.lastResultMode === "docx" && state.docStats) {
+        const st = state.docStats;
+        const fontDesc = (st.font_stats || [])
+          .map((f) => `${f.font} ${f.percentage}%`)
+          .join(" / ");
+        lines.push(
+          `## 文档结构概览`,
+          ``,
+          `| 总段落数 | 总字数 | 表格数量 | 嵌入图片 | 正文主流字体 |`,
+          `| :---: | :---: | :---: | :---: | :---: |`,
+          `| ${st.total_paragraphs} | ${st.total_chars} | ${st.table_count} | ${st.image_count} | ${st.main_font}${st.main_font_size_pt ? ` (${st.main_font_size_pt}pt)` : ""} |`,
+          ``,
+          `- **全文档字体分布**：${fontDesc || "无"}`,
+          ``
+        );
+      }
+
+      lines.push(`## 问题明细清单`, ``);
+      for (const grp of ["Word排版", "图文视觉", "标点规范", "错别字与语病", "AI味与套话"]) {
+        const grpItems = state.issues.filter((i) => i.group === grp);
+        if (grpItems.length === 0) continue;
+        lines.push(`### ${grp}（${grpItems.length} 处）`, ``);
+        grpItems.forEach((item, idx) => {
+          const paraTag =
+            item.paragraph_index !== null && item.paragraph_index !== undefined
+              ? `【第 ${item.paragraph_index} 段】`
+              : "";
+          const statusTag = item.accepted ? " ✅已采纳" : "";
+          const subLabel = SUB_CATEGORY_LABELS[item.category] || item.category;
+          lines.push(`${idx + 1}. ${paraTag}**[${subLabel}]**${statusTag}`);
+          if (item.original_text) {
+            lines.push(`   - 原文：\`${formatDisplaySnippet(item.original_text)}\``);
+            lines.push(`   - 建议：\`${formatDisplaySnippet(item.suggestion)}\``);
+          } else {
+            lines.push(`   - 片段：\`${item.snippet}\``);
+            lines.push(`   - 建议：${item.suggestion}`);
+          }
+          if (item.caption_suggestion) {
+            lines.push(`   - 建议图注：${item.caption_suggestion}`);
+          }
+          lines.push(`   - 原因：${item.reason}`, ``);
+        });
+      }
+
+      if (state.issues.length === 0) {
+        lines.push(`暂未发现明显的排版、标点、错别字或 AI 味问题。`, ``);
+      }
+
+      const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+      const base = (state.lastFilename || "文稿").replace(/\.[^.]+$/, "");
+      const filename = `${base}_质检报告_${stamp}.md`;
+      triggerBlobDownload(blob, filename);
+      showToast(`已导出质检报告「${filename}」`);
+    }
+
+    // 事件绑定
+    modeQuickBtn.addEventListener("click", () => setCheckMode("quick"));
+    modeFullBtn.addEventListener("click", () => setCheckMode("full"));
+
+    exportDropdownBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      exportDropdownMenu.classList.toggle("hidden");
+    });
+    document.addEventListener("click", (e) => {
+      if (!exportDropdownWrap.contains(e.target)) {
+        exportDropdownMenu.classList.add("hidden");
+      }
+    });
+    exportAnnotatedBtn.addEventListener("click", exportAnnotatedDocx);
+    exportDropdownMenu.querySelectorAll("[data-export-format]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        exportDocument(btn.getAttribute("data-export-format"));
+      });
+    });
+    exportReportBtn.addEventListener("click", exportQcReportMd);
+
+    uploadBtn.addEventListener("click", () => fileInput.click());
+    docxQuickDrop.addEventListener("click", () => fileInput.click());
+    removeDocxBtn.addEventListener("click", detachDocxFile);
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (file) handleIncomingFile(file);
+    });
+
+    // 整个左侧区域支持拖拽上传
+    let dragDepth = 0;
+    dropZone.addEventListener("dragenter", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dragDepth++;
+      dragOverlay.classList.remove("hidden");
+    });
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    dropZone.addEventListener("dragleave", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) dragOverlay.classList.add("hidden");
+    });
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      dragDepth = 0;
+      dragOverlay.classList.add("hidden");
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) handleIncomingFile(file);
+    });
+
+    articleInput.addEventListener("input", () => {
+      if (state.selectedDocxFile && articleInput.value.trim()) {
+        detachDocxFile();
+      }
+      updateCharCount();
+      if (!resultContainer.classList.contains("hidden") && state.lastResultMode === "text") {
+        renderHighlightedText();
+      }
+    });
+
+    fillSampleBtn.addEventListener("click", () => {
+      detachDocxFile();
+      articleInput.value = SAMPLE_TEXT;
+      updateCharCount();
+      hideError();
+      if (!resultContainer.classList.contains("hidden") && state.lastResultMode === "text") {
+        renderHighlightedText();
+      }
+    });
+
+    clearBtn.addEventListener("click", () => {
+      detachDocxFile();
+      articleInput.value = "";
+      updateCharCount();
+      hideError();
+      state.issues = [];
+      state.docStats = null;
+      resultContainer.classList.add("hidden");
+      emptyState.classList.remove("hidden");
+    });
+
+    checkBtn.addEventListener("click", runCheck);
+
+    acceptAllBtn.addEventListener("click", () => {
+      let applied = 0;
+      for (const issue of state.issues) {
+        if (!issue.accepted && acceptIssue(issue.id, true)) applied++;
+      }
+      showToast(applied > 0 ? `已批量采纳 ${applied} 处修改` : "没有可自动应用的修改项");
+    });
+
+    copyFullTextBtn.addEventListener("click", () => {
+      const textToCopy =
+        state.lastResultMode === "docx" ? state.extractedDocxText : articleInput.value;
+      if (!textToCopy) {
+        showToast("当前没有可复制的内容");
+        return;
+      }
+      copyToClipboard(textToCopy, "全文已复制到剪贴板");
+      const prev = copyBtnText.textContent;
+      copyBtnText.textContent = "已复制";
+      setTimeout(() => {
+        copyBtnText.textContent = prev;
+      }, 1600);
+    });
+
+    updateCharCount();
+  </script>
+</body>
+</html>
