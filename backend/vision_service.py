@@ -214,7 +214,8 @@ def _build_vision_prompt(item: dict[str, Any]) -> str:
   "quality_note": "说明截图是否清晰、有无裁切不全或桌面/任务栏/浏览器标签等杂物（30字以内）",
   "caption_suggestion": "为该图拟定一句简明规范的中文图注（例如：图 {item['image_index']} 某某界面示意图）",
   "summary_reason": "综合审查意见（结合图文一致性和截图质量给出清晰结论）",
-  "suggestion": "具体可落地的修改建议"
+  "advice": "具体可落地的视觉或图文改进思路（面向用户阅读）",
+  "replacement_text": ""
 }}
 
 判定标准：
@@ -265,7 +266,7 @@ async def _inspect_single_image(
         consistency_note = str(parsed.get("consistency_note") or "").strip()
         quality_note = str(parsed.get("quality_note") or "").strip()
         summary_reason = str(parsed.get("summary_reason") or "").strip()
-        suggestion = str(parsed.get("suggestion") or "").strip()
+        advice = str(parsed.get("advice") or parsed.get("suggestion") or "").strip()
         caption_suggestion = str(parsed.get("caption_suggestion") or "").strip()
 
         # 组装清晰的审查意见
@@ -278,8 +279,8 @@ async def _inspect_single_image(
             reason_parts.append(f"画面质量：{quality_note}")
         final_reason = "；".join(reason_parts) or "已完成多模态图文视觉审查。"
 
-        if not suggestion:
-            suggestion = (
+        if not advice:
+            advice = (
                 "画面与上下文匹配良好，建议保留并核对图注编号。"
                 if severity == "info"
                 else "建议根据审查意见重新截取清晰图片或补充说明文字。"
@@ -291,7 +292,9 @@ async def _inspect_single_image(
             "severity": severity,
             "snippet": snippet,
             "reason": final_reason,
-            "suggestion": suggestion,
+            "advice": advice,
+            "replacement_text": "",
+            "suggestion": advice,
             "thumbnail_base64": item["thumbnail_base64"],
             "caption_suggestion": caption_suggestion,
         }

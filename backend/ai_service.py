@@ -38,9 +38,10 @@ SYSTEM_PROMPT = """你是一位经验丰富的中文资深编辑与文字润色�
     {
       "category": "错别字" | "语病" | "AI味/官话",
       "severity": "high" | "medium" | "low",
-      "original_text": "必须与原文逐字完全一致的片段（用于前端精准高亮和一键替换）",
-      "suggestion": "修改后的文本（必须可直接替换 original_text，且自然通顺）",
-      "reason": "简明扼要地指出问题所在及这样改的好处"
+      "original_text": "必须与原文逐字完全一致的片段（用于前端精准高亮和原位替换）",
+      "reason": "简明扼要地指出原句存在的问题",
+      "advice": "面向用户的修改思路与优化方向说明（仅供展示阅读，绝不直接写入正文）",
+      "replacement_text": "可直接原位替换 original_text 的最终成品句子；若缺真实数据无法直接代写，必须返回空字符串 \"\""
     }
   ]
 }
@@ -54,15 +55,39 @@ SYSTEM_PROMPT = """你是一位经验丰富的中文资深编辑与文字润色�
    - "错别字"：同音字误用、形近字错误、多字漏字、成语用字错误等（severity 通常为 "high"）。
    - "语病"：搭配不当、成分残缺、语序混乱、逻辑不通、句式杂糅、指代不明等（severity 通常为 "high" 或 "medium"）。
    - "AI味/官话"：假大空套话、翻译腔、公文黑话、过度铺垫、缺乏细节的宏大叙事（severity 通常为 "medium" 或 "low"）。
-3. 严格约束：
-   - original_text 必须是原文中连续出现的真实子串，不能改写、不能省略、不能自己拼凑；长度控制在 4 到 60 字左右，既足够在全文中唯一定位，又方便替换。
-   - 针对“AI味/官话”给出的 suggestion 必须“说人话”，接地气、有具体动作和画面感，不要用另一种套话替换套话。
+3. 严格约束（极其重要！）：
+   - original_text 必须是原文中连续出现的真实子串，不能改写、不能省略、不能自己拼凑；长度控制在 4 到 60 字左右。
+   - advice 与 replacement_text 必须彻底分离：
+     * advice 写给用户看，例如：“原句偏笼统，建议将项目成果与目标岗位职责逐条对应，并补充量化指标”。
+     * replacement_text 必须是**可直接原位替换 original_text 的成品文本**，保持与原文一致的文风、人称和相近字数（简历/正式文稿尤其注意字数相近，避免撑爆排版）。
+     * 严禁在 replacement_text 中出现“建议……”、“请……”、“把……对上”、“标出……”、“增加……”、“补充……”等指导性祈使句！
+     * 严禁在 replacement_text 中包含 `[补充数据]`、`[XX%]`、`XXX`、`某某` 等占位符！如果某条问题确实需要用户补充真实经历或数据才能写好，请把优化方向写在 advice 里，并将 replacement_text 严格设为 ""（空字符串）。
    - 不要重复报告标点混用、直引号或空行等纯排版问题（这些已有硬规则处理）。
    - 如果文章质量很好、没有明显问题，issues 返回空数组 []。
 """
 
 _ALLOWED_CATEGORIES = {"错别字", "语病", "AI味/官话"}
 _ALLOWED_SEVERITIES = {"high", "medium", "low"}
+
+# 识别指导性口吻或占位符的拦截正则，防止非成品话术混入 replacement_text
+_INSTRUCTIONAL_PREFIX_RE = re.compile(
+    r"^(?:建议|请|把|标出|增加|补充|改为|修改为|替换为|删除|去掉|尝试|可以|不妨|应该|需要|此处|这里|原句)"
+)
+_PLACEHOLDER_RE = re.compile(
+    r"\[[^\]]{1,20}\]|【[^】]{1,20}】|(?<![A-Za-z])(?:XXX+|XX%|N%)(?![A-Za-z])"
+)
+
+
+def _sanitize_replacement_text(text: str, original_text: str) -> str:
+    """校验 replacement_text 是否为可直接写入正文的成品文本，拦截指导性口吻与占位符。"""
+    cleaned = (text or "").strip()
+    if not cleaned or cleaned == original_text.strip():
+        return ""
+    if _INSTRUCTIONAL_PREFIX_RE.match(cleaned):
+        return ""
+    if _PLACEHOLDER_RE.search(cleaned):
+        return ""
+    return cleaned
 
 
 def _get_async_client() -> AsyncOpenAI:
@@ -168,11 +193,19 @@ def _normalize_ai_result(raw: dict[str, Any], source_text: str) -> dict[str, Any
         if not isinstance(item, dict):
             continue
         original_text = str(item.get("original_text") or "")
-        suggestion = str(item.get("suggestion") or "")
+        raw_advice = str(item.get("advice") or item.get("suggestion") or "").strip()
+        raw_replacement = str(item.get("replacement_text") or "").strip()
         reason = str(item.get("reason") or "").strip()
-        if not original_text or original_text == suggestion:
+        if not original_text:
             continue
         if original_text not in source_text:
+            continue
+
+        # 严格校验成品替换句，拦截指导性口吻和占位符
+        replacement_text = _sanitize_replacement_text(raw_replacement, original_text)
+        advice = raw_advice or reason or "建议结合具体上下文优化此处表达。"
+        # 如果既没有有效替换句，也没有独立建议，跳过无效项
+        if not replacement_text and not advice:
             continue
 
         category = str(item.get("category") or "AI味/官话").strip()
@@ -198,7 +231,9 @@ def _normalize_ai_result(raw: dict[str, Any], source_text: str) -> dict[str, Any
                 "category": category,
                 "severity": severity,
                 "original_text": original_text,
-                "suggestion": suggestion,
+                "advice": advice,
+                "replacement_text": replacement_text,
+                "suggestion": replacement_text or advice,
                 "reason": reason or "建议优化此处表达，使其更准确自然。",
             }
         )

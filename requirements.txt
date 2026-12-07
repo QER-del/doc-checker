@@ -7,3 +7,4 @@ python-multipart
 python-docx>=1.2.0
 pypdf
 pillow
+pymupdf
